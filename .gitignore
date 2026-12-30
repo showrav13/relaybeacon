@@ -1,0 +1,8 @@
+node_modules/
+coverage/
+.env
+*.log
+health_log.txt
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
