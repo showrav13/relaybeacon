@@ -1,0 +1,154 @@
+name: Build, publish and deploy
+
+# Runs when code lands on main, or when started manually from the
+# Actions tab. Pull requests are covered by ci.yml instead.
+"on":
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege by default; each job adds only what it needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/showrav13/relaybeacon
+
+jobs:
+  build-and-push:
+    name: Build multi-arch image and push to GHCR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_ref: ${{ steps.meta.outputs.image_ref }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tags
+        id: meta
+        run: |
+          version="$(node -p "require('./app/package.json').version")"
+          sha_tag="sha-${GITHUB_SHA}"
+          {
+            echo "version=${version}"
+            echo "image_tag=${sha_tag}"
+            echo "image_ref=${IMAGE_NAME}:${sha_tag}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version tag: v${version}"
+          echo "SHA tag: ${sha_tag}"
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (linux/amd64 + linux/arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+            ${{ env.IMAGE_NAME }}:v${{ steps.meta.outputs.version }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.version }}
+            GIT_REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+
+  deploy:
+    name: Deploy to EC2 via SSM
+    needs: build-and-push
+    # Only deploy from main, and only once the AWS variables exist.
+    # Until then this job is skipped (not failed), so publishing the
+    # image still works before Terraform has been applied.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.AWS_ROLE_ARN != '' &&
+      vars.EC2_INSTANCE_ID != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assume AWS role via GitHub OIDC (no stored AWS keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+
+      - name: Deploy image on EC2 through SSM and smoke-test /health
+        env:
+          IMAGE_REF: ${{ needs.build-and-push.outputs.image_ref }}
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+          script_b64="$(base64 -w 0 scripts/deploy-on-ec2.sh)"
+          remote_cmd="printf '%s' '${script_b64}' | base64 -d > /tmp/deploy-on-ec2.sh && chmod +x /tmp/deploy-on-ec2.sh && /tmp/deploy-on-ec2.sh '${IMAGE_REF}'"
+          params="$(jq -n --arg cmd "$remote_cmd" '{commands: [$cmd]}')"
+          command_id="$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "Deploy RelayBeacon ${IMAGE_REF}" \
+            --timeout-seconds 600 \
+            --parameters "$params" \
+            --query "Command.CommandId" \
+            --output text)"
+          echo "SSM command: ${command_id}"
+          for attempt in $(seq 1 60); do
+            result="$(aws ssm get-command-invocation \
+              --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" \
+              --output json 2>/dev/null || true)"
+            status="$(printf '%s' "$result" | jq -r '.Status // "Pending"')"
+            echo "Attempt ${attempt}: SSM status = ${status}"
+            case "$status" in
+              Success)
+                printf '%s' "$result" | jq -r '.StandardOutputContent // empty'
+                echo "Deploy and /health smoke test succeeded."
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut)
+                printf '%s' "$result" | jq -r '.StandardOutputContent // empty'
+                printf '%s' "$result" | jq -r '.StandardErrorContent // empty' >&2
+                echo "Deploy failed. The on-instance script rolls back to the previous tag automatically." >&2
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "Timed out waiting for the SSM deploy command." >&2
+          exit 1
+
+  deploy-not-configured:
+    name: Deploy skipped (AWS variables not set yet)
+    needs: build-and-push
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (vars.AWS_ROLE_ARN == '' || vars.EC2_INSTANCE_ID == '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Explain the skip
+        run: |
+          echo "::notice::Image published to GHCR. EC2 deploy was skipped because AWS_ROLE_ARN and/or EC2_INSTANCE_ID repository variables are not set yet. Apply the Terraform configuration, then set AWS_ROLE_ARN, AWS_REGION and EC2_INSTANCE_ID under Settings -> Secrets and variables -> Actions -> Variables."
