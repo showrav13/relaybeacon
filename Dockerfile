@@ -25,7 +25,7 @@ ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION}
 
 # tini reaps zombies and forwards signals (SIGTERM) to Node.
-RUN apk add --no-cache tini \
+RUN apk add --no-cache tini=0.19.0-r3 \
     && addgroup -S appgroup \
     && adduser -S appuser -G appgroup
 
@@ -38,7 +38,7 @@ USER appuser
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "src/server.js"]
