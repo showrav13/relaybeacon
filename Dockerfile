@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
 # ---- Stage 1: production dependencies only ----
-FROM node:22.14.0-alpine3.21 AS deps
+FROM node:22.24.0-alpine3.24 AS deps
 WORKDIR /app
 COPY app/package.json app/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 
 # ---- Stage 2: minimal runtime ----
-FROM node:22.14.0-alpine3.21 AS runtime
+FROM node:22.24.0-alpine3.24 AS runtime
 
 ARG APP_VERSION=1.0.0
 ARG GIT_REVISION=unknown
