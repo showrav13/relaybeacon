@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: relaybeacon
+  namespace: relaybeacon
+  labels:
+    app.kubernetes.io/name: relaybeacon
+spec:
+  # Requires an ingress controller. On kind, install ingress-nginx
+  # (see docs/kubernetes.md); without a controller this object is
+  # harmless and port-forwarding still works.
+  ingressClassName: nginx
+  rules:
+    - host: relaybeacon.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: relaybeacon
+                port:
+                  number: 80
