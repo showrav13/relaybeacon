@@ -1,0 +1,16 @@
+.git
+.github
+node_modules
+app/node_modules
+app/coverage
+coverage
+.env
+*.log
+README.md
+terraform
+k8s
+monitoring
+scripts
+
+examples
+docs

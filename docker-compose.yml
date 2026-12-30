@@ -1,0 +1,67 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0}
+    image: relaybeacon:${APP_VERSION:-1.0.0}
+    container_name: relaybeacon
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      APP_ENV: ${APP_ENV:-development}
+      APP_VERSION: ${APP_VERSION:-1.0.0}
+      # Local demo default only. In production this comes from a
+      # secret manager / Kubernetes Secret, never from the repo.
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-dev-secret-change-me}
+      WEBHOOK_TOPICS: ${WEBHOOK_TOPICS:-orders/create,orders/updated,products/create,products/update,inventory/update}
+      # Empty = accept-only mode. For the demo:
+      # DOWNSTREAM_URL=http://mock-erp:9090/events docker compose --profile demo up --build
+      DOWNSTREAM_URL: ${DOWNSTREAM_URL:-}
+      DOWNSTREAM_TIMEOUT_MS: ${DOWNSTREAM_TIMEOUT_MS:-3000}
+      DOWNSTREAM_MAX_ATTEMPTS: ${DOWNSTREAM_MAX_ATTEMPTS:-3}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Demo downstream ERP. Start with:
+  #   DOWNSTREAM_URL=http://mock-erp:9090/events docker compose --profile demo up --build
+  # Set MOCK_ERP_FAIL_TIMES=2 to watch RelayBeacon retry.
+  mock-erp:
+    profiles: ["demo"]
+    image: node:22.14.0-alpine3.21
+    container_name: relaybeacon-mock-erp
+    command: ["node", "/examples/mock-erp.js"]
+    volumes:
+      - ./examples:/examples:ro
+    environment:
+      MOCK_ERP_PORT: "9090"
+      MOCK_ERP_FAIL_TIMES: ${MOCK_ERP_FAIL_TIMES:-0}
+    ports:
+      - "9090:9090"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
