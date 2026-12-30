@@ -25,9 +25,16 @@ ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION}
 
 # tini reaps zombies and forwards signals (SIGTERM) to Node.
+# npm and corepack are build tools; the runtime image does not need them,
+# so remove them to keep the image smaller and reduce its attack surface.
 RUN apk add --no-cache tini=0.19.0-r3 \
     && addgroup -S appgroup \
-    && adduser -S appuser -G appgroup
+    && adduser -S appuser -G appgroup \
+    && rm -rf /usr/local/lib/node_modules/npm \
+              /usr/local/lib/node_modules/corepack \
+              /usr/local/bin/npm \
+              /usr/local/bin/npx \
+              /usr/local/bin/corepack
 
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
