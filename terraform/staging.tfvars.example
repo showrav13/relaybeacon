@@ -1,0 +1,13 @@
+# Copy to staging.tfvars (do not commit the copy) and adjust.
+environment       = "staging"
+aws_region        = "ap-southeast-1"
+instance_type     = "t3.micro"
+initial_image_tag = "v1.0.0"
+
+# Restrict the app port to your own public IP while testing, e.g.:
+# allowed_app_cidr_blocks = ["203.0.113.10/32"]
+
+# Prefer passing the secret through the environment instead of a file:
+#   export TF_VAR_webhook_secret="..."
+# webhook_secret = ""
+# downstream_url = ""

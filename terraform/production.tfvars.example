@@ -1,0 +1,16 @@
+# Copy to production.tfvars (do not commit the copy) and adjust.
+# Use a separate state key for production in backend.hcl, e.g.
+# key = "relaybeacon/production/terraform.tfstate"
+environment        = "production"
+aws_region         = "ap-southeast-1"
+instance_type      = "t3.micro"
+initial_image_tag  = "v1.0.0"
+log_retention_days = 30
+
+# Set this to the CIDR blocks that really need to reach the service.
+# allowed_app_cidr_blocks = ["0.0.0.0/0"]
+
+# Prefer passing the secret through the environment instead of a file:
+#   export TF_VAR_webhook_secret="..."
+# webhook_secret = ""
+# downstream_url = ""
