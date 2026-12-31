@@ -5,7 +5,7 @@
 # Later deploys only change IMAGE_TAG in .env (see scripts/deploy-on-ec2.sh).
 set -euxo pipefail
 
-dnf install -y docker curl
+dnf install -y docker
 systemctl enable --now docker
 # The SSM agent is preinstalled on Amazon Linux 2023; make sure it runs.
 systemctl enable --now amazon-ssm-agent || true
@@ -59,7 +59,7 @@ services:
       options:
         awslogs-region: ${aws_region}
         awslogs-group: ${log_group_name}
-        awslogs-stream-prefix: relaybeacon
+        awslogs-stream: relaybeacon
         awslogs-create-group: "false"
 COMPOSE_EOF
 

@@ -15,10 +15,9 @@ metrics and structured logs for every step.
 > **Status:** the application, tests, container setup, CI, GHCR
 > publishing workflow, Terraform configuration, Kubernetes manifests,
 > observability stack and health script are all in this repository.
-> The dashboard screenshots below are from a real local run. The one
-> remaining **TODO** (live AWS deploy evidence) depends on an AWS
-> account being provisioned, and will be filled in only from a real
-> run, never estimated.
+> The dashboard screenshots below are from a real local run, and the
+> live AWS deploy evidence below is from a real run on
+> 31 December 2026.
 
 ## What is included
 
@@ -247,8 +246,13 @@ variables are not set yet, the deploy job is skipped with an
 explanatory notice and the run stays green. Detail:
 [docs/deployment.md](docs/deployment.md).
 
-Deploy evidence: **TODO - link the first successful deploy workflow
-run (or its screenshot/log under `docs/evidence/`) here.**
+Deploy evidence (31 December 2026): Terraform applied the staging
+stack in `ap-southeast-1`, the app answered `/health` with
+`"status":"ok"` on EC2, and the GitHub Actions workflow built and
+published the multi-arch image, assumed the AWS deploy role through
+OIDC, deployed to EC2 through SSM and passed the `/health` smoke
+test: [successful deploy run](https://github.com/showrav13/relaybeacon/actions/runs/52968086562).
+The test resources were destroyed after verification.
 
 ### Required GitHub variables and secrets
 
@@ -465,7 +469,7 @@ Kubernetes uses the equivalent native mechanism: rolling updates with
 - [x] `system_health.sh` automation script with thresholds and exit codes
 - [x] Record final image size from a real build (171 MB)
 - [x] Add dashboard screenshots from a real run
-- [ ] Link first successful deploy evidence (**TODO** above)
+- [x] Link first successful deploy evidence
 
 ## What I would improve with more time
 

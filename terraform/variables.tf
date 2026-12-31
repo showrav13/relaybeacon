@@ -30,7 +30,7 @@ variable "instance_type" {
 variable "root_volume_size_gb" {
   description = "Size of the encrypted gp3 root volume in GiB."
   type        = number
-  default     = 20
+  default     = 30
 }
 
 variable "app_port" {
