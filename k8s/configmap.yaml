@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: relaybeacon-config
+  namespace: relaybeacon
+  labels:
+    app.kubernetes.io/name: relaybeacon
+data:
+  PORT: "8080"
+  LOG_LEVEL: "info"
+  APP_ENV: "production"
+  WEBHOOK_TOPICS: "orders/create,orders/updated,products/create,products/update,inventory/update"
+  # Empty = accept-only mode. Point this at the real ERP endpoint to
+  # enable forwarding.
+  DOWNSTREAM_URL: ""
+  DOWNSTREAM_TIMEOUT_MS: "3000"
+  DOWNSTREAM_MAX_ATTEMPTS: "3"
+  RETRY_BASE_DELAY_MS: "200"

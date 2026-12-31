@@ -1,0 +1,57 @@
+// Grafana Alloy: discover Docker containers, stream their logs to
+// Loki, and parse RelayBeacon's JSON log lines. Labels are kept to
+// container, service and level so label cardinality stays low; event
+// IDs, topics and payload data never become labels.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.parse_json.receiver]
+}
+
+loki.process "parse_json" {
+  forward_to = [loki.write.default.receiver]
+
+  // RelayBeacon logs one JSON object per line (pino). Extract the
+  // numeric level (30=info, 40=warn, 50=error) as a label and keep
+  // the full JSON line, so event IDs stay visible in Grafana and
+  // LogQL can parse fields with `| json`. Non-JSON lines from other
+  // containers pass through unchanged.
+  stage.json {
+    expressions = {
+      level = "level",
+    }
+  }
+
+  stage.labels {
+    values = {
+      level = "level",
+    }
+  }
+
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

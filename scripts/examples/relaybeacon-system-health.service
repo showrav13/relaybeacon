@@ -1,0 +1,7 @@
+[Unit]
+Description=RelayBeacon host health check
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/relaybeacon/scripts/system_health.sh --log-file /opt/relaybeacon/health_log.txt

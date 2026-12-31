@@ -1,0 +1,99 @@
+# Alert rules. There is no Alertmanager in this stack yet, so these
+# fire inside Prometheus (visible under Alerts in its UI, reachable
+# only from the internal network) and document the thresholds that
+# matter. Routing them to Slack/email is a listed improvement.
+groups:
+  - name: relaybeacon
+    rules:
+      - alert: RelayBeaconDown
+        expr: up{job="relaybeacon"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: RelayBeacon is not being scraped
+          description: >-
+            Prometheus has failed to scrape the app for over a minute.
+            One minute ignores a single missed scrape or a container
+            restart, but still pages quickly for a real outage.
+
+      - alert: RelayBeaconHighErrorRate
+        expr: |
+          (
+            sum(rate(http_errors_total[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5% of HTTP responses are 5xx
+          description: >-
+            5% over 5 minutes separates a brief downstream blip (which
+            the retry logic absorbs) from a sustained failure that
+            senders will start retrying against us.
+
+      - alert: RelayBeaconHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: p95 request latency above 1 second
+          description: >-
+            Webhook senders typically time out in a few seconds, so a
+            p95 above 1s for 5 minutes means forwards are queueing
+            behind a slow downstream before senders give up.
+
+      - alert: WebhookRetriesHigh
+        expr: sum(rate(webhook_retries_total[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sustained webhook forward retries
+          description: >-
+            More than roughly 6 retries per minute for 10 minutes
+            means the downstream ERP is unhealthy, not just briefly
+            busy. Check the ERP before RelayBeacon exhausts its
+            bounded retry attempts.
+
+  - name: host-and-containers
+    rules:
+      - alert: HostDiskAlmostFull
+        expr: |
+          (
+            1 - node_filesystem_avail_bytes{mountpoint=~"/|/rootfs", fstype!~"tmpfs|overlay"}
+            / node_filesystem_size_bytes{mountpoint=~"/|/rootfs", fstype!~"tmpfs|overlay"}
+          ) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Root filesystem above 85% full
+          description: >-
+            85% leaves time to clean images and logs before Docker
+            cannot pull or write. Ten minutes avoids alerting on a
+            transient build artefact.
+
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          (
+            container_memory_working_set_bytes{name!=""}
+            /
+            (container_spec_memory_limit_bytes{name!=""} > 0)
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: A container is above 90% of its memory limit
+          description: >-
+            Above 90% of the limit for 5 minutes, the next traffic
+            spike risks an OOM kill. Raise the limit or find the leak
+            before it restarts the service.
