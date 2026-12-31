@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# First-boot bootstrap for the RelayBeacon EC2 instance.
+# Installs Docker + the Compose plugin, writes the production Compose
+# file and .env under /opt/relaybeacon, then pulls and starts the image.
+# Later deploys only change IMAGE_TAG in .env (see scripts/deploy-on-ec2.sh).
+set -euxo pipefail
+
+dnf install -y docker curl
+systemctl enable --now docker
+# The SSM agent is preinstalled on Amazon Linux 2023; make sure it runs.
+systemctl enable --now amazon-ssm-agent || true
+
+# Docker Compose plugin (pinned version, x86_64 to match the AMI).
+mkdir -p /usr/local/lib/docker/cli-plugins
+curl -SL "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-x86_64" \
+  -o /usr/local/lib/docker/cli-plugins/docker-compose
+chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+docker compose version
+
+mkdir -p /opt/relaybeacon
+
+cat > /opt/relaybeacon/docker-compose.yml <<'COMPOSE_EOF'
+services:
+  app:
+    image: ${image_repository}:$${IMAGE_TAG:-${initial_image_tag}}
+    container_name: relaybeacon
+    restart: unless-stopped
+    ports:
+      - "${app_port}:8080"
+    env_file:
+      - .env
+    environment:
+      PORT: "8080"
+      APP_ENV: ${environment}
+      APP_VERSION: $${IMAGE_TAG:-${initial_image_tag}}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${aws_region}
+        awslogs-group: ${log_group_name}
+        awslogs-stream-prefix: relaybeacon
+        awslogs-create-group: "false"
+COMPOSE_EOF
+
+# IMAGE_TAG is the only line the deploy script rewrites; the webhook
+# secret and downstream URL live here too. Keep permissions at 600.
+cat > /opt/relaybeacon/.env <<'ENV_EOF'
+IMAGE_TAG=${initial_image_tag}
+LOG_LEVEL=info
+WEBHOOK_SECRET=${webhook_secret}
+WEBHOOK_TOPICS=orders/create,orders/updated,products/create,products/update,inventory/update
+DOWNSTREAM_URL=${downstream_url}
+DOWNSTREAM_TIMEOUT_MS=3000
+DOWNSTREAM_MAX_ATTEMPTS=3
+RETRY_BASE_DELAY_MS=200
+ENV_EOF
+chmod 600 /opt/relaybeacon/.env
+chmod 644 /opt/relaybeacon/docker-compose.yml
+
+cd /opt/relaybeacon
+# The image must already exist in GHCR and be pullable (public package).
+# Retry for a few minutes in case the first publish is still finishing.
+for attempt in $(seq 1 10); do
+  if docker compose pull app; then
+    break
+  fi
+  echo "image pull failed (attempt $attempt), retrying in 15s"
+  sleep 15
+done
+docker compose up -d app
+docker compose ps

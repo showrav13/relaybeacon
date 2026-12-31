@@ -1,0 +1,135 @@
+# Observability stack for RelayBeacon.
+#
+# Run it TOGETHER with the main Compose file so Prometheus can scrape
+# the app service and Alloy can see its container:
+#
+#   GRAFANA_ADMIN_PASSWORD='<choose-a-password>' \
+#     docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
+#
+# Only Grafana is exposed to the host (port 3000). Prometheus, Loki,
+# Alloy, Node Exporter and cAdvisor stay on the internal observability
+# network with no published ports.
+services:
+  # Attach the existing app service to the observability network as
+  # well, so Prometheus can reach app:8080/metrics. Everything else
+  # about the app comes from docker-compose.yml unchanged.
+  app:
+    networks:
+      - default
+      - observability
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: relaybeacon-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    networks:
+      - observability
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: relaybeacon-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # Required: Compose refuses to start Grafana without a password
+      # supplied from the environment or a local .env file.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD before starting Grafana}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - default
+      - observability
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: relaybeacon-loki
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    networks:
+      - observability
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.5.0
+    container_name: relaybeacon-alloy
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Read-only Docker socket: Alloy uses it to discover containers
+      # and stream their logs. This is powerful access; it stays on the
+      # internal network and Alloy publishes no ports.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    networks:
+      - observability
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: relaybeacon-node-exporter
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      # Host metrics come from these read-only views of the host.
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    networks:
+      - observability
+    restart: unless-stopped
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: relaybeacon-cadvisor
+    # cAdvisor needs privileged access to read cgroup and container
+    # runtime data. It publishes no ports and sits only on the internal
+    # network; see docs/observability.md for the trade-off.
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks:
+      - observability
+    restart: unless-stopped
+
+networks:
+  observability:
+    internal: true
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  alloy_data:

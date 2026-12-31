@@ -1,0 +1,5 @@
+# Run the RelayBeacon host health check every 5 minutes.
+# Install: crontab -e   (adjust the paths first)
+# Exit code 1 (threshold exceeded) makes cron mail the output to the user
+# when a local MTA is configured; the log file is written either way.
+*/5 * * * * /opt/relaybeacon/scripts/system_health.sh --log-file /opt/relaybeacon/health_log.txt

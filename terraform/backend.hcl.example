@@ -1,0 +1,7 @@
+# Copy to backend.hcl (do not commit the copy) and fill in your values.
+# Create the bucket and lock table first; see README.md in this folder.
+bucket         = "relaybeacon-terraform-state-<your-account-suffix>"
+key            = "relaybeacon/staging/terraform.tfstate"
+region         = "ap-southeast-1"
+dynamodb_table = "relaybeacon-terraform-locks"
+encrypt        = true

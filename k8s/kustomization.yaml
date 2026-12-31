@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: relaybeacon
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - hpa.yaml
+# secret.example.yaml is deliberately NOT listed here: create the real
+# Secret with kubectl (see docs/kubernetes.md) so no secret value, not
+# even a placeholder that could be mistaken for one, is applied from git.
